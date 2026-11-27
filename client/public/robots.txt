@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /saved
+Disallow: /profile
+
+Sitemap: https://researchgram.vercel.app/sitemap.xml

@@ -1,0 +1,30 @@
+# Researchgram
+
+> Free AI-powered research paper feed, 37-source academic search engine, literature review builder, and 9-format citation exporter.
+
+- Website: https://researchgram.vercel.app/
+- Sitemap: https://researchgram.vercel.app/sitemap.xml
+- RSS Feed: https://researchgram.vercel.app/feed.xml
+
+## Core Tools
+- [Academic Search (37 Sources)](https://researchgram.vercel.app/search): Search IEEE Xplore, ACM, Nature, Springer Nature, Elsevier, Wiley, Science (AAAS), arXiv, PubMed, bioRxiv, medRxiv, Semantic Scholar, OpenAlex, Crossref, DOAJ, HAL, PLOS, Zenodo, ERIC, and 18 more with year range, citation count, Open Access, author, and venue filters.
+- [AI Literature Review Builder](https://researchgram.vercel.app/review): Search live or saved papers (2–20), specify a research focus, and synthesize a structured comparison matrix, draft Related Work section, and open research gaps with Word (.docx), LaTeX (.tex), Markdown (.md), CSV, and BibTeX exports.
+- [Explore Trending Research](https://researchgram.vercel.app/explore): Browse trending papers across AI, Medicine, Physics, Biology, Chemistry, Climate, Neuroscience, Economics, Math, Psychology, Space, Engineering, Materials, and Society.
+- [Research Fields & 37 Sources Directory](https://researchgram.vercel.app/topics): Follow fields, authors, journals, and keywords or jump into dedicated publisher/preprint feeds.
+
+## Key Features
+- 1-tap AI Simplify (ELI5, Student, and Expert breakdowns + key takeaways + limitations) directly on feed cards and paper pages.
+- Streaming "Ask This Paper" Q&A chat using abstracts and open-access full text.
+- 9-format citation generator & bulk exporter: APA, IEEE, MLA, Chicago, Harvard, Vancouver, BibTeX, RIS (Zotero/EndNote/Mendeley), and CSL-JSON, plus in-text citations.
+- Interactive citation graphs, study flashcards & quizzes, tap-to-define glossary, side-by-side translation, Read Mode, and text-to-speech.
+
+## Popular Source Feeds
+- [IEEE Xplore Papers](https://researchgram.vercel.app/source/ieee)
+- [arXiv Preprints](https://researchgram.vercel.app/source/arxiv)
+- [PubMed Biomedical Papers](https://researchgram.vercel.app/source/pubmed)
+- [Nature Papers](https://researchgram.vercel.app/source/nature)
+- [ACM Digital Library Papers](https://researchgram.vercel.app/source/acm)
+- [Springer Nature Papers](https://researchgram.vercel.app/source/springer)
+- [Elsevier Papers](https://researchgram.vercel.app/source/elsevier)
+- [Semantic Scholar Papers](https://researchgram.vercel.app/source/semanticscholar)
+- [OpenAlex Papers](https://researchgram.vercel.app/source/openalex)

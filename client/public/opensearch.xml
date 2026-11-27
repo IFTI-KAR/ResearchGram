@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>Researchgram</ShortName>
+  <Description>Search live academic research papers across 37 sources including IEEE Xplore, arXiv, PubMed, Nature, Springer, and OpenAlex.</Description>
+  <Tags>research papers science academic arxiv ieee pubmed</Tags>
+  <Image width="192" height="192" type="image/png">https://researchgram.vercel.app/icon-192.png</Image>
+  <Url type="text/html" method="get" template="https://researchgram.vercel.app/search?q={searchTerms}" />
+  <InputEncoding>UTF-8</InputEncoding>
+</OpenSearchDescription>
