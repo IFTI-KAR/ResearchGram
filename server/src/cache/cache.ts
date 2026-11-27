@@ -35,6 +35,15 @@ export async function cached<T>(key: string, ttl: number, fn: () => Promise<T>):
   return p;
 }
 
+export function cacheGet<T>(key: string): T | undefined {
+  return fresh.get<T>(key);
+}
+
+export function cacheSet<T>(key: string, value: T, ttl: number): void {
+  fresh.set(key, value, ttl);
+  stale.set(key, value);
+}
+
 export function cacheStats() {
   return { fresh: fresh.getStats(), staleKeys: stale.keys().length };
 }

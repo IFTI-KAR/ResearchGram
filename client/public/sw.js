@@ -1,5 +1,5 @@
 /* Researchgram service worker: app-shell cache + offline reading of previously loaded feeds. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = `rg-shell-${VERSION}`;
 const API = `rg-api-${VERSION}`;
 const ASSETS = `rg-assets-${VERSION}`;

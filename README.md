@@ -84,18 +84,18 @@ Tap **Cite & Export** on any feed card, paper page, Saved folder, or Literature 
 
 **Supported Formats (with real output examples):**
 
-| Format | Example Output |
-| :--- | :--- |
-| **In-text (APA)** | `(Vaswani et al., 2017)` · IEEE: `[1]` · MLA: `(Vaswani et al.)` · Vancouver: `(1)` |
-| **APA** | `Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762` |
-| **IEEE** | `A. Vaswani, N. Shazeer, and N. Parmar, "Attention Is All You Need," NeurIPS, 2017, doi: 10.48550/arXiv.1706.03762.` |
-| **MLA** | `Vaswani, Ashish, et al. "Attention Is All You Need." NeurIPS, 2017, https://doi.org/10.48550/arXiv.1706.03762.` |
-| **Chicago** | `Vaswani, Ashish, Noam Shazeer, and Niki Parmar. "Attention Is All You Need." NeurIPS (2017). https://doi.org/10.48550/arXiv.1706.03762.` |
-| **Harvard** | `Vaswani, A., Shazeer, N. and Parmar, N. (2017) 'Attention Is All You Need', NeurIPS. doi:10.48550/arXiv.1706.03762.` |
-| **Vancouver** | `Vaswani A, Shazeer N, Parmar N. Attention Is All You Need. NeurIPS. 2017. doi:10.48550/arXiv.1706.03762` |
+| Format              | Example Output                                                                                                                                              |
+| :------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **In-text (APA)**   | `(Vaswani et al., 2017)` · IEEE: `[1]` · MLA: `(Vaswani et al.)` · Vancouver: `(1)`                                                                         |
+| **APA**             | `Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention Is All You Need. NeurIPS. https://doi.org/10.48550/arXiv.1706.03762`                              |
+| **IEEE**            | `A. Vaswani, N. Shazeer, and N. Parmar, "Attention Is All You Need," NeurIPS, 2017, doi: 10.48550/arXiv.1706.03762.`                                        |
+| **MLA**             | `Vaswani, Ashish, et al. "Attention Is All You Need." NeurIPS, 2017, https://doi.org/10.48550/arXiv.1706.03762.`                                            |
+| **Chicago**         | `Vaswani, Ashish, Noam Shazeer, and Niki Parmar. "Attention Is All You Need." NeurIPS (2017). https://doi.org/10.48550/arXiv.1706.03762.`                   |
+| **Harvard**         | `Vaswani, A., Shazeer, N. and Parmar, N. (2017) 'Attention Is All You Need', NeurIPS. doi:10.48550/arXiv.1706.03762.`                                       |
+| **Vancouver**       | `Vaswani A, Shazeer N, Parmar N. Attention Is All You Need. NeurIPS. 2017. doi:10.48550/arXiv.1706.03762`                                                   |
 | **BibTeX (`.bib`)** | `@article{vaswani2017attention, ... eprint = {1706.03762}, archivePrefix = {arXiv} }` (auto-deduplicates keys in bulk exports & uses `@misc` for preprints) |
-| **RIS (`.ris`)** | `TY  - JOUR` / `TY  - UNPB` entries ready for Zotero, EndNote & Mendeley |
-| **CSL-JSON & CSV** | Standards-compliant `.csl.json` for Pandoc/Quarto/Zotero + UTF-8 BOM `.csv` for Excel/Sheets |
+| **RIS (`.ris`)**    | `TY  - JOUR` / `TY  - UNPB` entries ready for Zotero, EndNote & Mendeley                                                                                    |
+| **CSL-JSON & CSV**  | Standards-compliant `.csl.json` for Pandoc/Quarto/Zotero + UTF-8 BOM `.csv` for Excel/Sheets                                                                |
 
 ---
 
@@ -103,7 +103,7 @@ Tap **Cite & Export** on any feed card, paper page, Saved folder, or Literature 
 
 Search across **all 37 academic publishers, preprint servers, and scholarly databases** — with real sorting (`Top`, `Latest`, `Most cited`) and full filter controls:
 
-- **Filters**: Source/Publisher (all 37), Year presets + custom `From`–`To` range, Open Access only, Peer-reviewed vs. Preprints, Author, Journal/Venue (with acronym resolution for *Nature*, *Lancet*, *NeurIPS*, *ICML*, *ICLR*, *NEJM*, *PNAS*), Minimum Citations, Research Field, and Hide Retracted.
+- **Filters**: Source/Publisher (all 37), Year presets + custom `From`–`To` range, Open Access only, Peer-reviewed vs. Preprints, Author, Journal/Venue (with acronym resolution for _Nature_, _Lancet_, _NeurIPS_, _ICML_, _ICLR_, _NEJM_, _PNAS_), Minimum Citations, Research Field, and Hide Retracted.
 - **Dedicated Source Pages**: Jump directly to any source at `/source/ieee`, `/source/arxiv`, `/source/pubmed`, `/source/nature`, `/source/acm`, etc.
 
 ![37-Source Search & Filters](docs/screenshots/04-search-37-sources.png)
@@ -162,9 +162,10 @@ Open the **Full Paper** tab on any paper to read structured full-paper sections 
 ![Ask This Paper Streaming Chat](docs/screenshots/06-ask-paper-chat.png)
 
 **Example questions you can ask:**
-- *"What exact dataset and sample size did the authors evaluate?"*
-- *"Summarize the experimental methodology step-by-step."*
-- *"What limitations or failure cases do the authors acknowledge?"*
+
+- _"What exact dataset and sample size did the authors evaluate?"_
+- _"Summarize the experimental methodology step-by-step."_
+- _"What limitations or failure cases do the authors acknowledge?"_
 
 ---
 
@@ -189,8 +190,8 @@ Open the **Graph** tab on any paper to visually explore **References** (orange),
 
 ## All 37 Live Research Sources
 
-| Category | Sources |
-| :--- | :--- |
+| Category                                | Sources                                                                                                                                                                                |
+| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Publishers & Digital Libraries (16)** | IEEE Xplore, ACM, Springer Nature, Nature, Elsevier, Wiley, Science (AAAS), MDPI, Frontiers, Taylor & Francis, Oxford, Cambridge, ACS (Chemistry), APS (Physics), SAGE, IOP Publishing |
-| **Preprint Servers (12)** | arXiv, bioRxiv, medRxiv, ChemRxiv, TechRxiv, PsyArXiv, SocArXiv, EarthArXiv, SSRN, Research Square, Preprints.org, OSF Preprints |
-| **Indexes & Domain Databases (9)** | OpenAlex, Semantic Scholar, Crossref, DOAJ, HAL, Zenodo, PubMed (NCBI E-utilities), PLOS, ERIC |
+| **Preprint Servers (12)**               | arXiv, bioRxiv, medRxiv, ChemRxiv, TechRxiv, PsyArXiv, SocArXiv, EarthArXiv, SSRN, Research Square, Preprints.org, OSF Preprints                                                       |
+| **Indexes & Domain Databases (9)**      | OpenAlex, Semantic Scholar, Crossref, DOAJ, HAL, Zenodo, PubMed (NCBI E-utilities), PLOS, ERIC                                                                                         |

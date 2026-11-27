@@ -295,10 +295,14 @@ api.get(
     }
     const full = await fetchFullPaper({
       paperId: paper.id,
+      title: paper.title,
       doi: paper.doi,
       pdfUrl: paper.pdfUrl ?? paper.oaUrl,
       url: paper.url,
     });
+    if (!full.available) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     res.json(full);
   }),
 );
@@ -371,13 +375,25 @@ api.post(
       res.status(400).json({ error: 'title and abstract are required' });
       return;
     }
+    const paperId = str(body.paperId, 120) || undefined;
+    let doi = str(body.doi, 200) || null;
+    let pdfUrl = str(body.pdfUrl, 500) || null;
+    let url = str(body.url, 500) || null;
+    if (paperId && !doi && !pdfUrl && VALID_PAPER_ID.test(paperId)) {
+      const loaded = await loadPaper(paperId).catch(() => null);
+      if (loaded) {
+        doi = loaded.doi;
+        pdfUrl = loaded.pdfUrl ?? loaded.oaUrl ?? null;
+        url = loaded.url;
+      }
+    }
     const result = await simplifyPaper({
-      paperId: str(body.paperId, 120) || undefined,
+      paperId,
       title,
       abstract,
-      doi: str(body.doi, 200) || null,
-      pdfUrl: str(body.pdfUrl, 500) || null,
-      url: str(body.url, 500) || null,
+      doi,
+      pdfUrl,
+      url,
       customFullText: str(body.customFullText, 60_000) || null,
     });
     res.json(result);
@@ -438,13 +454,31 @@ api.post('/chat', llmLimiter, async (req: Request, res: Response) => {
   req.on('close', () => ac.abort());
 
   try {
-    const fullText = await fetchOpenAccessFullText({
-      paperId: str(body.paperId, 120) || undefined,
-      doi: str(body.doi, 200) || null,
-      pdfUrl: str(body.pdfUrl, 500) || null,
-      url: str(body.url, 500) || null,
-      customFullText: str(body.customFullText, 60_000) || null,
-    });
+    const paperId = str(body.paperId, 120) || undefined;
+    let doi = str(body.doi, 200) || null;
+    let pdfUrl = str(body.pdfUrl, 500) || null;
+    let url = str(body.url, 500) || null;
+    if (paperId && !doi && !pdfUrl && VALID_PAPER_ID.test(paperId)) {
+      const loaded = await loadPaper(paperId).catch(() => null);
+      if (loaded) {
+        doi = loaded.doi;
+        pdfUrl = loaded.pdfUrl ?? loaded.oaUrl ?? null;
+        url = loaded.url;
+      }
+    }
+    const lastUserQuestion = [...history].reverse().find((m) => m.role === 'user')?.content;
+    const fullText = await fetchOpenAccessFullText(
+      {
+        paperId,
+        title,
+        doi,
+        pdfUrl,
+        url,
+        customFullText: str(body.customFullText, 60_000) || null,
+      },
+      32_000,
+      lastUserQuestion,
+    );
     const authorsLine = strList(body.authors, 8, 80).join(', ');
     const system = `You are a careful academic research assistant answering questions about ONE specific research paper.
 Base your answers strictly on the provided paper content. Pay special attention to exact dataset names, sample sizes, splits, methodology, metrics, and limitations. If a detail is not in the provided text, say so explicitly rather than guessing. Be concise, clear, and well-structured using clean Markdown bullet points (use compact tables only when directly comparing items).

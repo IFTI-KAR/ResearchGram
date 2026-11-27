@@ -122,23 +122,30 @@ export async function buildLiteratureReview(
     themes: string[];
     gaps: string[];
     fullTextCount: number;
-  }>(`review:v3:${hash}`, 60 * 60, async () => {
+  }>(`review:v4:${hash}`, 60 * 60, async () => {
     // Scale per-paper full-text excerpt budget so 2–20 papers fit comfortably in context with rich dataset details.
-    const perPaperBudget = list.length <= 4 ? 4200 : list.length <= 9 ? 2200 : 1100;
+    const perPaperBudget = list.length <= 4 ? 6000 : list.length <= 9 ? 3000 : 1500;
 
     // Fetch legal open-access full text (or user-attached PDF text) in parallel with bounded timeout.
     const enriched = await mapPool(list, 4, async (p) => {
       const full = await withTimeout(
         fetchFullPaper({
           paperId: p.id,
+          title: p.title,
           doi: p.doi,
           pdfUrl: p.pdfUrl,
           url: p.url,
           customFullText: customFullTexts?.[p.id],
         }),
-        4500,
+        6000,
       );
-      const excerpt = full?.available ? buildFocusedPaperContext(full, perPaperBudget) : '';
+      const excerpt = full?.available
+        ? buildFocusedPaperContext(
+            full,
+            perPaperBudget,
+            `dataset benchmark sample size ${cleanFocus}`,
+          )
+        : '';
       return {
         paper: p,
         usedFullText: Boolean(excerpt),
@@ -348,14 +355,15 @@ export async function generateStudyDeck(input: {
       const full = await withTimeout(
         fetchFullPaper({
           paperId: input.paperId,
+          title: input.title,
           doi: input.doi,
           pdfUrl: input.pdfUrl,
           url: input.url,
           customFullText: input.customFullText,
         }),
-        4000,
+        5000,
       );
-      const excerpt = full?.available ? buildFocusedPaperContext(full, 8_000) : '';
+      const excerpt = full?.available ? buildFocusedPaperContext(full, 12_000) : '';
       const raw = await llmJson<{ cards?: Flashcard[]; quiz?: QuizQuestion[] }>(
         `Create study materials from this research paper for exam and journal-club prep.
 Return STRICT JSON:

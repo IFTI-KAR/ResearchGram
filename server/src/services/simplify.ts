@@ -69,20 +69,23 @@ export async function simplifyPaper(input: {
   const customHash = input.customFullText
     ? crypto.createHash('md5').update(input.customFullText.slice(0, 500)).digest('hex').slice(0, 8)
     : '';
-  const key = `simplify:v3:${input.paperId || input.title.slice(0, 80)}:${customHash}`;
+  const key = `simplify:v4:${input.paperId || input.title.slice(0, 80)}:${customHash}`;
 
   const result = await cached<SimplifyResult>(key, 60 * 60, async () => {
     const full = await withTimeout(
       fetchFullPaper({
         paperId: input.paperId,
+        title: input.title,
         doi: input.doi,
         pdfUrl: input.pdfUrl,
         url: input.url,
         customFullText: input.customFullText,
       }),
-      4500,
+      6000,
     );
-    const fullExcerpt = full?.available ? buildFocusedPaperContext(full, 10_000) : '';
+    const fullExcerpt = full?.available
+      ? buildFocusedPaperContext(full, 20_000, 'dataset benchmark size method results limitations')
+      : '';
 
     const prompt = `Title: ${input.title}
 

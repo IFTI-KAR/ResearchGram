@@ -29,33 +29,43 @@ References
     expect(sections.some((s) => s.text.includes('Vaswani'))).toBe(false);
   });
 
-  it('prioritizes Dataset and Method sections over long Introductions within tight context budgets', () => {
-    const longIntro = 'Introductory background paragraph. '.repeat(250);
+  it('prioritizes nested Experiment & Appendix dataset sections even inside long papers', () => {
+    const longMethod = 'Mathematical derivation and diffusion equations. '.repeat(260);
     const full: FullPaperText = {
       available: true,
-      source: 'oa-pdf',
-      sourceLabel: 'Open-Access PDF',
-      pageCount: 14,
-      charCount: longIntro.length + 600,
-      fullText: '',
+      source: 'arxiv-html',
+      sourceLabel: 'arXiv HTML',
+      charCount: longMethod.length * 2 + 1200,
+      fullText: longMethod + longMethod + 'extra',
       sections: [
-        { heading: '1. Introduction', text: longIntro },
-        { heading: '2. Related Work', text: longIntro },
+        { heading: '1 Introduction', text: longMethod },
+        { heading: '3 Video diffusion models', text: longMethod },
+        { heading: '4 Experiments', text: 'We evaluate across four video benchmarks.' },
         {
-          heading: '3. Method',
-          text: 'We train a sparse mixture-of-experts encoder using contrastive alignment.',
+          heading: '4.1 Unconditional video modeling',
+          text: 'We train on UCF-101 (13,320 videos at 64x64 resolution, 16 frames).',
         },
         {
-          heading: '4. Datasets and Benchmarks',
-          text: 'Evaluated on ImageNet-1K (1.28M images), MS-COCO, and CIFAR-100 with 80/10/10 splits.',
+          heading: '4.2 Video prediction',
+          text: 'Evaluated on BAIR Robot Pushing (43,264 training videos) and Kinetics-600 (392K training videos).',
+        },
+        {
+          heading: '4.3 Text-conditioned video generation',
+          text: 'Trained on an internal dataset of 10 million text-video pairs.',
+        },
+        { heading: 'Appendix A Details and hyperparameters', text: 'Training details follow.' },
+        {
+          heading: 'A.3 Kinetics',
+          text: 'Kinetics-600 uses 16-frame clips at 64x64 resolution with 5 conditioning frames.',
         },
       ],
     };
 
-    const focused = buildFocusedPaperContext(full, 1500);
-    expect(focused).toContain('ImageNet-1K (1.28M images)');
-    expect(focused).toContain('sparse mixture-of-experts');
-    expect(focused.indexOf('Datasets and Benchmarks')).toBeLessThan(focused.indexOf('3. Method'));
+    const focused = buildFocusedPaperContext(full, 4000, 'tell about dataset size numbers');
+    expect(focused).toContain('UCF-101');
+    expect(focused).toContain('BAIR Robot Pushing');
+    expect(focused).toContain('Kinetics-600');
+    expect(focused).toContain('10 million text-video pairs');
   });
 
   it('rejects non-PDF buffers cleanly', async () => {

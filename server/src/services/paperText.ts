@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import { XMLParser } from 'fast-xml-parser';
 import { extractText, getDocumentProxy } from 'unpdf';
-import { cached } from '../cache/cache.js';
+import { cacheGet, cacheSet } from '../cache/cache.js';
 import { userAgent } from '../config.js';
 import { cleanText } from '../utils/abstract.js';
 import { fetchJson, fetchText } from '../utils/http.js';
@@ -26,29 +27,31 @@ export interface FullPaperText {
 
 export interface FullTextLookupOpts {
   paperId?: string;
+  title?: string;
   doi?: string | null;
   pdfUrl?: string | null;
   url?: string | null;
   customFullText?: string | null;
 }
 
-const MAX_READER_CHARS = 75_000;
+const MAX_READER_CHARS = 90_000;
 const MAX_PDF_BYTES = 8 * 1024 * 1024; // 8 MB safety cap for remote OA PDFs
+const xml = new XMLParser({ ignoreAttributes: false, parseTagValue: false });
 
 const SKIP_HEADING_RE =
-  /^(references|bibliography|acknowledg(?:e)?ments?|funding|conflict(?:s)? of interest|competing interests?|author contributions?|ethics statement|supplementary|appendix\s+[d-z]|data availability statement)\b/i;
+  /^(references|bibliography|acknowledg(?:e)?ments?|funding|conflict(?:s)? of interest|competing interests?|author contributions?|ethics statement|supplementary|data availability statement)\b/i;
 
 const DATASET_HEADING_RE =
-  /\b(dataset|datasets|data\s+collection|data\s+preprocessing|data\s+description|corpus|corpora|benchmark|benchmarks|participants?|cohort|study\s+population|patients?|sample\s+size|materials?\s+and\s+methods?|experimental\s+setup|evaluation\s+setup|implementation\s+details?)\b/i;
+  /\b(dataset|datasets|data\s+collection|data\s+preprocessing|data\s+description|corpus|corpora|benchmark|benchmarks|participants?|cohort|study\s+population|patients?|sample\s+size|materials?\s+and\s+methods?|experimental\s+setup|evaluation\s+setup|implementation\s+details?|details\s+and\s+hyperparameters|ucf|kinetics|bair|imagenet|coco|cifar|mnist|wmt|squad|glue|mmlu|mimic|pubmedqa)\b/i;
+
+const EXPERIMENT_HEADING_RE =
+  /\b(experiment|experiments|evaluation|result|results|ablation|analysis|discussion|limitation|limitations|threats?\s+to\s+validity|conclusion|conclusions|future\s+work|appendix)\b/i;
 
 const METHOD_HEADING_RE =
   /\b(method|methods|methodology|approach|architecture|model|framework|algorithm|system\s+design|proposed|formulation|training|study\s+design)\b/i;
 
-const RESULT_LIMIT_HEADING_RE =
-  /\b(experiment|experiments|evaluation|result|results|ablation|analysis|discussion|limitation|limitations|threats?\s+to\s+validity|conclusion|conclusions|future\s+work)\b/i;
-
-const DATASET_PARA_RE =
-  /\b(dataset|datasets|benchmark|corpus|participants?|patients?|cohort|sample\s+size|training\s+set|test\s+set|validation\s+set|evaluated\s+on|we\s+evaluate\s+on|we\s+use\s+the|n\s*=\s*\d+)\b/i;
+const DATASET_SIGNAL_RE =
+  /\b(dataset|datasets|benchmark|benchmarks|corpus|corpora|participants?|patients?|cohort|sample\s+size|training\s+(?:set|data|examples|videos|images|pairs)|test\s+(?:set|split|examples|videos)|validation\s+(?:set|split)|split|resolution|\d+\s*[x×]\s*\d+|frames?\b|videos?\b|clips?\b|million|\b\d+(?:\.\d+)?\s*[MK]\b|n\s*=\s*\d+|evaluated\s+on|we\s+evaluate\s+on|we\s+train\s+on)\b/gi;
 
 function extractArxivId(opts: FullTextLookupOpts): string | null {
   if (opts.paperId?.startsWith('arxiv:')) return opts.paperId.slice(6);
@@ -67,6 +70,12 @@ function extractPmid(opts: FullTextLookupOpts): string | null {
   return m ? m[1]! : null;
 }
 
+const normTitle = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
 /** Splits raw paper text (from PDF or pasted text) into logical sections and stops before References. */
 export function parseTextIntoSections(rawText: string): PaperSection[] {
   const normalized = rawText
@@ -77,10 +86,8 @@ export function parseTextIntoSections(rawText: string): PaperSection[] {
     .trim();
   if (!normalized) return [];
 
-  // Match common academic headings on their own line:
-  // e.g. "1. Introduction", "3.2 Datasets and Preprocessing", "IV. EXPERIMENTS", "METHODS"
   const headingLineRe =
-    /^(?:(?:\d+(?:\.\d+){0,2}|[IVX]{1,4})\.?\s+[A-Z][^\n]{2,72}|(?:Abstract|Introduction|Background|Related Work|Methodology|Methods|Materials and Methods|Datasets?|Data|Experiments?|Experimental Setup|Evaluation|Results|Discussion|Limitations|Conclusion|Conclusions|References|Bibliography|Acknowledgments?)\s*)$/i;
+    /^(?:(?:\d+(?:\.\d+){0,2}|[A-Z]\.\d+|[IVX]{1,4})\.?\s+[A-Z][^\n]{2,72}|(?:Abstract|Introduction|Background|Related Work|Methodology|Methods|Materials and Methods|Datasets?|Data|Experiments?|Experimental Setup|Evaluation|Results|Discussion|Limitations|Conclusion|Conclusions|Appendix(?:\s+[A-Z])?|References|Bibliography|Acknowledgments?)\b[^\n]{0,40})$/i;
 
   const lines = normalized.split('\n');
   const sections: PaperSection[] = [];
@@ -104,7 +111,9 @@ export function parseTextIntoSections(rawText: string): PaperSection[] {
       !line.endsWith(',') &&
       headingLineRe.test(line)
     ) {
-      const cleanHeading = line.replace(/^(\d+(?:\.\d+){0,2}|[IVX]{1,4})\.?\s+/, '').trim();
+      const cleanHeading = line
+        .replace(/^(\d+(?:\.\d+){0,2}|[A-Z]\.\d+|[IVX]{1,4})\.?\s+/, '')
+        .trim();
       if (/^(references|bibliography)\b/i.test(cleanHeading)) {
         flush();
         break;
@@ -162,7 +171,7 @@ async function tryArxivHtml(arxivId: string): Promise<FullPaperText | null> {
   try {
     const html = await fetchText(`https://arxiv.org/html/${encodeURIComponent(arxivId)}`, {
       service: 'arXivHTML',
-      timeoutMs: 4500,
+      timeoutMs: 5000,
       retries: 0,
     });
     const article = html.match(/<article[\s\S]*?<\/article>/i)?.[0] ?? html;
@@ -175,7 +184,7 @@ async function tryArxivHtml(arxivId: string): Promise<FullPaperText | null> {
     for (const chunk of chunks) {
       const hMatch = chunk.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i);
       const heading = hMatch ? cleanText(hMatch[1]!.replace(/<[^>]+>/g, ' ')) : 'Overview';
-      if (/^(references|bibliography)\b/i.test(heading)) break;
+      if (/^(references|bibliography)\b/i.test(heading)) continue;
       const bodyHtml = hMatch ? chunk.slice(hMatch[0].length) : chunk;
       const body = cleanText(
         bodyHtml.replace(/<\/(p|li|tr|div)>/gi, '\n').replace(/<[^>]+>/g, ' '),
@@ -188,6 +197,39 @@ async function tryArxivHtml(arxivId: string): Promise<FullPaperText | null> {
   } catch {
     return null;
   }
+}
+
+/** Looks up an exact matching arXiv ID by paper title (for IEEE/NeurIPS/OpenAlex works with an arXiv preprint). */
+async function resolveArxivIdByTitle(title: string): Promise<string | null> {
+  const clean = title
+    .replace(/["():[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length < 10) return null;
+  try {
+    const q = `ti:"${clean.slice(0, 140)}"`;
+    const body = await fetchText(
+      `https://export.arxiv.org/api/query?search_query=${encodeURIComponent(q)}&max_results=3`,
+      { service: 'arXivTitle', timeoutMs: 3500, retries: 0 },
+    );
+    const parsed = xml.parse(body) as {
+      feed?: { entry?: { id?: string; title?: string } | { id?: string; title?: string }[] };
+    };
+    const raw = parsed.feed?.entry;
+    const entries = !raw ? [] : Array.isArray(raw) ? raw : [raw];
+    const target = normTitle(title);
+    for (const e of entries) {
+      const candidate = normTitle(String(e.title ?? ''));
+      if (!candidate) continue;
+      if (candidate === target || (target.length > 20 && candidate.includes(target))) {
+        const m = String(e.id ?? '').match(/arxiv\.org\/abs\/([\w.-]+?)(?:v\d+)?$/i);
+        if (m) return m[1]!;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 interface BioCDoc {
@@ -261,7 +303,6 @@ export async function extractPdfBuffer(
   pdfUrl?: string | null,
 ): Promise<FullPaperText | null> {
   if (buf.byteLength < 100 || buf.byteLength > MAX_PDF_BYTES) return null;
-  // Verify %PDF- magic bytes so HTML paywall/redirect pages are cleanly rejected.
   if (buf[0] !== 0x25 || buf[1] !== 0x50 || buf[2] !== 0x44 || buf[3] !== 0x46) return null;
 
   const pdf = await getDocumentProxy(buf);
@@ -301,9 +342,12 @@ async function tryOpenAccessPdf(pdfUrl: string): Promise<FullPaperText | null> {
 /**
  * Fetches structured open-access full text from legal sources:
  * 1) User-supplied text (if attached for a paywalled paper)
- * 2) arXiv HTML
+ * 2) arXiv HTML (direct ID, DOI, URL, or exact title match)
  * 3) NCBI PubMed Central Open Access BioC JSON
  * 4) Direct Open-Access PDF (`pdfUrl`, arXiv PDF, or Unpaywall OA PDF) via `unpdf`
+ *
+ * Only successful (`available: true`) results are cached so transient failures or partial metadata
+ * never poison subsequent lookups.
  */
 export async function fetchFullPaper(opts: FullTextLookupOpts): Promise<FullPaperText> {
   const custom = opts.customFullText?.trim();
@@ -312,9 +356,9 @@ export async function fetchFullPaper(opts: FullTextLookupOpts): Promise<FullPape
     if (parsed) return parsed;
   }
 
-  const arxivId = extractArxivId(opts);
+  let arxivId = extractArxivId(opts);
   const pmid = extractPmid(opts);
-  const keyBase = opts.paperId || arxivId || opts.doi || opts.pdfUrl || '';
+  const keyBase = opts.paperId || arxivId || opts.doi || opts.pdfUrl || opts.title || '';
   if (!keyBase) {
     return {
       available: false,
@@ -327,121 +371,178 @@ export async function fetchFullPaper(opts: FullTextLookupOpts): Promise<FullPape
     };
   }
 
-  const cacheKey = `fullpaper:v2:${crypto.createHash('md5').update(keyBase).digest('hex').slice(0, 16)}`;
+  const cacheKey = `fullpaper:v3:${crypto.createHash('md5').update(keyBase).digest('hex').slice(0, 16)}`;
+  const hit = cacheGet<FullPaperText>(cacheKey);
+  if (hit?.available) return hit;
 
-  return cached<FullPaperText>(cacheKey, 60 * 60 * 2, async () => {
-    // Tier 1: arXiv HTML (fastest & cleanest sections)
+  const storeAndReturn = (res: FullPaperText) => {
+    cacheSet(cacheKey, res, 60 * 60 * 2);
+    return res;
+  };
+
+  // Tier 1: arXiv HTML (fastest & cleanest sections)
+  if (arxivId) {
+    const fromHtml = await tryArxivHtml(arxivId);
+    if (fromHtml) return storeAndReturn(fromHtml);
+  }
+
+  // Tier 2: PubMed Central BioC JSON (biomedical / PLOS / PMC open access)
+  if (pmid || opts.doi) {
+    const fromPmc = await tryPmcBioC(opts);
+    if (fromPmc) return storeAndReturn(fromPmc);
+  }
+
+  // Tier 3: Open-Access PDF (explicit pdfUrl -> arXiv PDF -> Unpaywall OA PDF)
+  const pdfCandidates: string[] = [];
+  if (opts.pdfUrl) pdfCandidates.push(opts.pdfUrl);
+  if (arxivId) {
+    const arxivPdf = `https://arxiv.org/pdf/${arxivId}.pdf`;
+    if (!pdfCandidates.includes(arxivPdf)) pdfCandidates.push(arxivPdf);
+  }
+  if (pdfCandidates.length === 0 && opts.doi) {
+    const oa = await lookupUnpaywall(opts.doi).catch(() => null);
+    if (oa?.pdfUrl) pdfCandidates.push(oa.pdfUrl);
+  }
+
+  for (const candidate of pdfCandidates.slice(0, 2)) {
+    const fromPdf = await tryOpenAccessPdf(candidate);
+    if (fromPdf) return storeAndReturn(fromPdf);
+  }
+
+  // Tier 4: Title-based exact arXiv lookup (catches IEEE/NeurIPS/ICML/OpenAlex works that have an arXiv preprint)
+  if (!arxivId && opts.title) {
+    arxivId = await resolveArxivIdByTitle(opts.title);
     if (arxivId) {
       const fromHtml = await tryArxivHtml(arxivId);
-      if (fromHtml) return fromHtml;
+      if (fromHtml) return storeAndReturn(fromHtml);
+      const fromPdf = await tryOpenAccessPdf(`https://arxiv.org/pdf/${arxivId}.pdf`);
+      if (fromPdf) return storeAndReturn(fromPdf);
     }
+  }
 
-    // Tier 2: PubMed Central BioC JSON (biomedical / PLOS / PMC open access)
-    if (pmid || opts.doi) {
-      const fromPmc = await tryPmcBioC(opts);
-      if (fromPmc) return fromPmc;
-    }
+  return {
+    available: false,
+    source: 'none',
+    sourceLabel: 'Abstract only',
+    charCount: 0,
+    sections: [],
+    fullText: '',
+    pdfUrl: pdfCandidates[0] ?? opts.pdfUrl ?? null,
+  };
+}
 
-    // Tier 3: Open-Access PDF (explicit pdfUrl -> arXiv PDF -> Unpaywall OA PDF)
-    const pdfCandidates: string[] = [];
-    if (opts.pdfUrl) pdfCandidates.push(opts.pdfUrl);
-    if (arxivId) {
-      const arxivPdf = `https://arxiv.org/pdf/${arxivId}.pdf`;
-      if (!pdfCandidates.includes(arxivPdf)) pdfCandidates.push(arxivPdf);
-    }
-    if (pdfCandidates.length === 0 && opts.doi) {
-      const oa = await lookupUnpaywall(opts.doi).catch(() => null);
-      if (oa?.pdfUrl) pdfCandidates.push(oa.pdfUrl);
-    }
-
-    for (const candidate of pdfCandidates.slice(0, 2)) {
-      const fromPdf = await tryOpenAccessPdf(candidate);
-      if (fromPdf) return fromPdf;
-    }
-
-    return {
-      available: false,
-      source: 'none',
-      sourceLabel: 'Abstract only',
-      charCount: 0,
-      sections: [],
-      fullText: '',
-      pdfUrl: pdfCandidates[0] ?? opts.pdfUrl ?? null,
-    };
-  });
+function sectionPrefix(heading: string): string | null {
+  const m = heading.match(/^(\d+|[A-Z])(?:\.\d+)*\b/);
+  return m ? m[1]! : null;
 }
 
 /**
- * Builds a high-signal full-paper context specifically prioritizing Datasets, Benchmarks,
- * Experimental Setup, Methodology, Results, and Limitations so LLM extraction never misses
- * dataset details buried deep inside a 15-page paper.
+ * Builds a high-signal full-paper context prioritizing Datasets, Experiments (including nested
+ * subsections like 4.1, 4.2, 4.3 and Appendix A.1–A.4), Methods, Results, Limitations, and any
+ * terms matching `queryHint` (e.g. a user's chat question).
  */
-export function buildFocusedPaperContext(paper: FullPaperText, maxChars = 12_000): string {
+export function buildFocusedPaperContext(
+  paper: FullPaperText,
+  maxChars = 18_000,
+  queryHint?: string,
+): string {
   if (!paper.available || !paper.sections.length) return '';
 
-  const tierDataset: PaperSection[] = [];
-  const tierMethod: PaperSection[] = [];
-  const tierResults: PaperSection[] = [];
-  const tierOther: PaperSection[] = [];
+  // If the whole paper fits inside maxChars, include every section cleanly in reading order!
+  if (paper.fullText.length <= maxChars) {
+    return paper.sections.map((s) => `### ${s.heading}\n${s.text}`).join('\n\n');
+  }
 
+  // Track parent chapters (e.g. "4 Experiments" or "Appendix A Details") so subsections inherit priority.
+  const expParents = new Set<string>();
+  const dataParents = new Set<string>();
   for (const s of paper.sections) {
-    if (DATASET_HEADING_RE.test(s.heading)) tierDataset.push(s);
-    else if (METHOD_HEADING_RE.test(s.heading)) tierMethod.push(s);
-    else if (RESULT_LIMIT_HEADING_RE.test(s.heading)) tierResults.push(s);
-    else tierOther.push(s);
+    const pref = sectionPrefix(s.heading);
+    if (!pref) continue;
+    if (DATASET_HEADING_RE.test(s.heading)) dataParents.add(pref);
+    if (EXPERIMENT_HEADING_RE.test(s.heading)) expParents.add(pref);
   }
 
-  // Also mine dataset-rich paragraphs from non-dataset sections when no explicit Dataset heading exists.
-  const minedDatasetSnippets: string[] = [];
-  if (tierDataset.length === 0) {
-    for (const s of [...tierMethod, ...tierResults, ...tierOther]) {
-      const paras = s.text.split(/\n+|(?<=[.!?])\s+(?=[A-Z])/);
-      for (const p of paras) {
-        if (p.length >= 60 && DATASET_PARA_RE.test(p)) {
-          minedDatasetSnippets.push(p.slice(0, 480));
-          if (minedDatasetSnippets.length >= 5) break;
-        }
-      }
-      if (minedDatasetSnippets.length >= 5) break;
-    }
-  }
-
-  const out: string[] = [];
-  let used = 0;
-  const pushBlock = (heading: string, body: string, perSectionCap: number) => {
-    const remaining = maxChars - used;
-    if (remaining < 180) return;
-    const take = Math.min(remaining, perSectionCap);
-    const snippet = body.length > take ? `${body.slice(0, take)}…` : body;
-    const block = `### ${heading}\n${snippet}`;
-    out.push(block);
-    used += block.length + 2;
-  };
-
-  if (minedDatasetSnippets.length > 0) {
-    pushBlock(
-      'Dataset & Evaluation Mentions (extracted from full text)',
-      minedDatasetSnippets.join(' '),
-      Math.min(2200, Math.floor(maxChars * 0.3)),
+  const queryWords = (queryHint ?? '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(
+      (w) =>
+        w.length >= 4 &&
+        ![
+          'what',
+          'this',
+          'that',
+          'with',
+          'from',
+          'about',
+          'paper',
+          'tell',
+          'describe',
+          'fully',
+          'read',
+          'only',
+        ].includes(w),
     );
+
+  const scored = paper.sections.map((s, idx) => {
+    const pref = sectionPrefix(s.heading);
+    let score = 0;
+
+    if (DATASET_HEADING_RE.test(s.heading)) score += 60;
+    else if (pref && dataParents.has(pref)) score += 45;
+
+    if (EXPERIMENT_HEADING_RE.test(s.heading)) score += 42;
+    else if (pref && expParents.has(pref)) score += 38;
+
+    if (METHOD_HEADING_RE.test(s.heading)) score += 26;
+
+    // Content-based dataset & numeric density score (finds datasets inside "4.1 Unconditional video modeling", etc.)
+    const signalHits = s.text.match(DATASET_SIGNAL_RE)?.length ?? 0;
+    score += Math.min(35, signalHits * 4);
+
+    // Boost sections directly matching the user's question (e.g., "dataset", "size", "hyperparameters")
+    if (queryWords.length > 0) {
+      const hay = `${s.heading} ${s.text}`.toLowerCase();
+      for (const w of queryWords) {
+        if (hay.includes(w)) score += 18;
+      }
+    }
+
+    return { section: s, idx, score };
+  });
+
+  // Sort by highest relevance score first, pick sections within budget, then preserve original paper order.
+  const byScore = [...scored].sort((a, b) => b.score - a.score || a.idx - b.idx);
+  const perSectionCap = Math.max(1100, Math.min(3600, Math.floor(maxChars * 0.24)));
+
+  const chosen: { idx: number; heading: string; text: string }[] = [];
+  let used = 0;
+  for (const item of byScore) {
+    const remaining = maxChars - used;
+    if (remaining < 180) break;
+    const cap = item.score >= 50 ? Math.floor(perSectionCap * 1.4) : perSectionCap;
+    const take = Math.min(remaining, cap);
+    const body =
+      item.section.text.length > take ? `${item.section.text.slice(0, take)}…` : item.section.text;
+    chosen.push({ idx: item.idx, heading: item.section.heading, text: body });
+    used += body.length + item.section.heading.length + 10;
   }
 
-  const perSectionCap = Math.max(900, Math.floor(maxChars * 0.34));
-  for (const s of tierDataset) pushBlock(s.heading, s.text, Math.floor(maxChars * 0.42));
-  for (const s of tierMethod) pushBlock(s.heading, s.text, perSectionCap);
-  for (const s of tierResults) pushBlock(s.heading, s.text, perSectionCap);
-  for (const s of tierOther) pushBlock(s.heading, s.text, Math.floor(perSectionCap * 0.75));
-
-  return out.join('\n\n');
+  return chosen
+    .sort((a, b) => a.idx - b.idx)
+    .map((c) => `### ${c.heading}\n${c.text}`)
+    .join('\n\n');
 }
 
 /** Convenience wrapper returning focused full-text excerpt (used by Ask This Paper chat). */
 export async function fetchOpenAccessFullText(
   opts: FullTextLookupOpts,
-  maxChars = 14_000,
+  maxChars = 32_000,
+  queryHint?: string,
 ): Promise<{ text: string; sourceLabel: string } | null> {
   const full = await fetchFullPaper(opts);
   if (!full.available) return null;
-  const focused = buildFocusedPaperContext(full, maxChars);
+  const focused = buildFocusedPaperContext(full, maxChars, queryHint);
   return focused ? { text: focused, sourceLabel: full.sourceLabel } : null;
 }
