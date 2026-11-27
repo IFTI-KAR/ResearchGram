@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Database,
   ExternalLink,
   Highlighter,
   Languages,
@@ -24,7 +25,7 @@ import { copyText } from '../lib/share';
 import { useLibrary } from '../store/library';
 import { LANGUAGES, useSettings } from '../store/settings';
 import { toast } from '../store/ui';
-import type { GlossaryResult, Paper, TranslateResult } from '../types/paper';
+import type { FullPaperText, GlossaryResult, Paper, TranslateResult } from '../types/paper';
 import { Dialog } from './Dialog';
 
 const btn =
@@ -50,24 +51,32 @@ export function ListenButton({ paper }: { paper: Paper }) {
   );
 }
 
-export function ReadModeButton({ paper }: { paper: Paper }) {
+export function ReadModeButton({
+  paper,
+  fullPaper,
+}: {
+  paper: Paper;
+  fullPaper?: FullPaperText | null;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button onClick={() => setOpen(true)} className={btn}>
         <BookOpenText className="size-4" aria-hidden="true" /> Read mode
       </button>
-      <ReadMode paper={paper} open={open} onClose={() => setOpen(false)} />
+      <ReadMode paper={paper} fullPaper={fullPaper} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }
 
 export function ReadMode({
   paper,
+  fullPaper,
   open,
   onClose,
 }: {
   paper: Paper;
+  fullPaper?: FullPaperText | null;
   open: boolean;
   onClose: () => void;
 }) {
@@ -135,6 +144,26 @@ export function ReadMode({
             <p lang="en" className="[hyphens:auto]">
               {paper.abstract}
             </p>
+            {fullPaper?.available && fullPaper.sections.length > 0 && (
+              <div className="mt-10 space-y-6 border-t border-black/10 pt-8 dark:border-white/10">
+                <p className="font-sans text-xs font-semibold uppercase tracking-wide opacity-60">
+                  Full Paper ({fullPaper.sourceLabel})
+                </p>
+                {fullPaper.sections.map((sec, idx) => (
+                  <section key={`${sec.heading}-${idx}`} className="space-y-2">
+                    <h2
+                      className="font-sans font-bold leading-snug"
+                      style={{ fontSize: size * 1.15 }}
+                    >
+                      {sec.heading}
+                    </h2>
+                    <p lang="en" className="whitespace-pre-line [hyphens:auto]">
+                      {sec.text}
+                    </p>
+                  </section>
+                ))}
+              </div>
+            )}
           </article>
         </div>
       </div>
@@ -155,10 +184,12 @@ export function SimplifyPanel({
   paper,
   autoRun = false,
   hideTrigger = false,
+  customFullText,
 }: {
   paper: Paper;
   autoRun?: boolean;
   hideTrigger?: boolean;
+  customFullText?: string;
 }) {
   const [level, setLevel] = useState<Level>('eli5');
   const [requested, setRequested] = useState(autoRun);
@@ -166,8 +197,8 @@ export function SimplifyPanel({
   const [copied, setCopied] = useState(false);
 
   const q = useQuery({
-    queryKey: ['simplify', paper.id],
-    queryFn: () => requestSimplify(paper),
+    queryKey: ['simplify', paper.id, customFullText ? customFullText.length : 0],
+    queryFn: () => requestSimplify(paper, customFullText),
     enabled: requested,
     staleTime: 60 * 60_000,
     retry: 0,
@@ -211,6 +242,7 @@ export function SimplifyPanel({
       `${paper.title} (${level.toUpperCase()} Summary)`,
       '',
       summary,
+      ...(data?.dataset ? ['', `Dataset & evaluation: ${data.dataset}`] : []),
       ...(data?.keyTakeaways?.length
         ? ['', 'Key takeaways:', ...data.keyTakeaways.map((t) => `- ${t}`)]
         : []),
@@ -340,7 +372,30 @@ export function SimplifyPanel({
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {data.usedFullText ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                        Full paper + abstract
+                        {data.fullTextSource ? ` (${data.fullTextSource})` : ''}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-hover px-2 py-0.5 font-medium text-muted">
+                        Abstract only
+                      </span>
+                    )}
+                  </div>
+
                   {summary && <p className="leading-relaxed">{summary}</p>}
+
+                  {data.dataset && (
+                    <div className="rounded-lg border border-line bg-bg px-3 py-2 text-xs leading-relaxed">
+                      <span className="inline-flex items-center gap-1 font-bold text-fg">
+                        <Database className="size-3.5 text-accent" aria-hidden="true" />
+                        Dataset &amp; Evaluation:{' '}
+                      </span>
+                      <span className="text-muted">{data.dataset}</span>
+                    </div>
+                  )}
 
                   {data.keyTakeaways && data.keyTakeaways.length > 0 && (
                     <div>

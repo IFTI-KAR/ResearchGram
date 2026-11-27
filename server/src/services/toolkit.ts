@@ -4,6 +4,7 @@ import type { Paper } from '../types.js';
 import { cleanText } from '../utils/abstract.js';
 import { fetchJson } from '../utils/http.js';
 import { isLlmConfigured, llmJson, llmText } from './llm.js';
+import { buildFocusedPaperContext, fetchFullPaper } from './paperText.js';
 
 /* ---------- 1. Literature Review Builder ---------- */
 
@@ -16,6 +17,8 @@ export interface ReviewRow {
   dataset: string;
   results: string;
   limitations: string;
+  usedFullText?: boolean;
+  fullTextSource?: string;
 }
 
 export interface ReviewResult {
@@ -25,7 +28,28 @@ export interface ReviewResult {
   themes: string[];
   gaps?: string[];
   focus?: string;
+  fullTextCount?: number;
   message?: string;
+}
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
 }
 
 function shortCitation(p: Pick<Paper, 'authors' | 'year'>): string {
@@ -55,6 +79,7 @@ function deterministicFallbackTable(papers: Paper[]): ReviewRow[] {
 export async function buildLiteratureReview(
   papers: Paper[],
   focus?: string,
+  customFullTexts?: Record<string, string>,
 ): Promise<ReviewResult> {
   const list = papers.slice(0, 20);
   const cleanFocus = focus?.trim().slice(0, 240) || '';
@@ -66,15 +91,24 @@ export async function buildLiteratureReview(
       themes: [...new Set(list.flatMap((p) => p.topics.slice(0, 2)))].slice(0, 6),
       gaps: [],
       focus: cleanFocus || undefined,
+      fullTextCount: 0,
       message:
         'Set LLM_API_KEY in your environment to synthesize full AI comparison matrices and draft Related Work paragraphs. Showing a structured metadata matrix below.',
     };
   }
 
+  const customKey = customFullTexts
+    ? Object.entries(customFullTexts)
+        .filter(([, v]) => typeof v === 'string' && v.trim().length > 100)
+        .map(([k, v]) => `${k}:${v.length}`)
+        .sort()
+        .join(',')
+    : '';
+
   const hash = crypto
     .createHash('sha256')
     .update(
-      `${cleanFocus.toLowerCase()}::${list
+      `${cleanFocus.toLowerCase()}::${customKey}::${list
         .map((p) => p.id)
         .sort()
         .join('|')}`,
@@ -87,15 +121,47 @@ export async function buildLiteratureReview(
     relatedWork: string;
     themes: string[];
     gaps: string[];
-  }>(`review:v2:${hash}`, 60 * 60, async () => {
-    const digest = list
-      .map(
-        (p, i) =>
-          `[${i + 1}] id=${p.id} | cite=${shortCitation(p)} | title=${p.title} | journal=${p.journal} | abstract=${p.abstract.slice(0, 900)}`,
-      )
-      .join('\n\n');
+    fullTextCount: number;
+  }>(`review:v3:${hash}`, 60 * 60, async () => {
+    // Scale per-paper full-text excerpt budget so 2–20 papers fit comfortably in context with rich dataset details.
+    const perPaperBudget = list.length <= 4 ? 4200 : list.length <= 9 ? 2200 : 1100;
 
-    const system = `You are an academic research assistant writing a systematic literature review.
+    // Fetch legal open-access full text (or user-attached PDF text) in parallel with bounded timeout.
+    const enriched = await mapPool(list, 4, async (p) => {
+      const full = await withTimeout(
+        fetchFullPaper({
+          paperId: p.id,
+          doi: p.doi,
+          pdfUrl: p.pdfUrl,
+          url: p.url,
+          customFullText: customFullTexts?.[p.id],
+        }),
+        4500,
+      );
+      const excerpt = full?.available ? buildFocusedPaperContext(full, perPaperBudget) : '';
+      return {
+        paper: p,
+        usedFullText: Boolean(excerpt),
+        fullTextSource: excerpt ? full!.sourceLabel : undefined,
+        excerpt,
+      };
+    });
+
+    const fullTextCount = enriched.filter((e) => e.usedFullText).length;
+    const metaById = new Map(enriched.map((e) => [e.paper.id, e]));
+
+    const digest = enriched
+      .map(
+        ({ paper: p, excerpt, fullTextSource }, i) =>
+          `[${i + 1}] id=${p.id} | cite=${shortCitation(p)} | title=${p.title} | journal=${p.journal} | coverage=${excerpt ? `FULL PAPER (${fullTextSource})` : 'ABSTRACT ONLY'}\nAbstract: ${p.abstract.slice(0, 950)}${
+            excerpt
+              ? `\nFull-Paper Excerpts (Datasets, Methods, Results, Limitations):\n${excerpt}`
+              : ''
+          }`,
+      )
+      .join('\n\n---\n\n');
+
+    const system = `You are an academic research assistant writing a rigorous systematic literature review.
 Return STRICT JSON matching:
 {
   "themes": ["3 to 5 cross-cutting research themes"],
@@ -106,15 +172,15 @@ Return STRICT JSON matching:
       "title": "shortened clear title",
       "citation": "Author et al. (Year)",
       "problem": "research gap/problem addressed",
-      "method": "approach/architecture/study design",
-      "dataset": "dataset, benchmark, or sample (or 'Not stated in abstract')",
-      "results": "main quantitative or qualitative findings",
+      "method": "concrete approach/architecture/study design",
+      "dataset": "exact datasets, benchmarks, corpora, sample sizes, or splits from full paper/abstract (only write 'Not specified in available text' if genuinely absent)",
+      "results": "main quantitative metrics or qualitative findings",
       "limitations": "key limitations or open gaps"
     }
   ],
-  "relatedWork": "2-3 cohesive academic paragraphs synthesizing these papers with inline Author (Year) citations, contrasting approaches and identifying remaining research gaps."
+  "relatedWork": "2-3 cohesive academic paragraphs synthesizing these papers with inline Author (Year) citations, contrasting methods, datasets, and remaining research gaps."
 }
-Never invent facts not supported by the abstracts; write "Not specified in abstract" when a detail is absent.`;
+Prioritize exact dataset names, sample sizes, and quantitative numbers from Full-Paper Excerpts whenever provided. Never invent facts not supported by the provided text.`;
 
     const userPrompt = cleanFocus
       ? `Research focus / question: ${cleanFocus}\n\nSynthesize these ${list.length} papers with special attention to that focus:\n\n${digest}`
@@ -126,22 +192,28 @@ Never invent facts not supported by the abstracts; write "Not specified in abstr
       themes?: string[];
       gaps?: string[];
     }>(system, userPrompt, {
-      maxTokens: 4200,
+      maxTokens: 4600,
       temperature: 0.25,
     });
 
     const byId = new Map(list.map((p) => [p.id, p]));
     const table: ReviewRow[] = (raw.table ?? []).map((r, idx) => {
       const p = (r.paperId && byId.get(r.paperId)) || list[idx] || list[0]!;
+      const info = metaById.get(p.id);
+      const missing = info?.usedFullText
+        ? 'Not specified in full text'
+        : 'Not specified in abstract';
       return {
         paperId: p.id,
         title: String(r.title || p.title),
         citation: String(r.citation || shortCitation(p)),
-        problem: String(r.problem || 'Not specified in abstract'),
-        method: String(r.method || 'Not specified in abstract'),
-        dataset: String(r.dataset || 'Not specified in abstract'),
-        results: String(r.results || 'Not specified in abstract'),
-        limitations: String(r.limitations || 'Not specified in abstract'),
+        problem: String(r.problem || missing),
+        method: String(r.method || missing),
+        dataset: String(r.dataset || missing),
+        results: String(r.results || missing),
+        limitations: String(r.limitations || missing),
+        usedFullText: Boolean(info?.usedFullText),
+        fullTextSource: info?.fullTextSource,
       };
     });
 
@@ -150,6 +222,7 @@ Never invent facts not supported by the abstracts; write "Not specified in abstr
       relatedWork: String(raw.relatedWork ?? '').trim(),
       themes: Array.isArray(raw.themes) ? raw.themes.map(String).filter(Boolean).slice(0, 6) : [],
       gaps: Array.isArray(raw.gaps) ? raw.gaps.map(String).filter(Boolean).slice(0, 5) : [],
+      fullTextCount,
     };
   });
 
@@ -252,6 +325,10 @@ export async function generateStudyDeck(input: {
   paperId?: string;
   title: string;
   abstract: string;
+  doi?: string | null;
+  pdfUrl?: string | null;
+  url?: string | null;
+  customFullText?: string | null;
 }): Promise<StudyDeckResult> {
   if (!isLlmConfigured()) {
     return {
@@ -263,20 +340,31 @@ export async function generateStudyDeck(input: {
     };
   }
 
-  const key = `study:${input.paperId || input.title.slice(0, 80)}`;
+  const key = `study:v2:${input.paperId || input.title.slice(0, 80)}`;
   const deck = await cached<{ cards: Flashcard[]; quiz: QuizQuestion[] }>(
     key,
     60 * 60,
     async () => {
+      const full = await withTimeout(
+        fetchFullPaper({
+          paperId: input.paperId,
+          doi: input.doi,
+          pdfUrl: input.pdfUrl,
+          url: input.url,
+          customFullText: input.customFullText,
+        }),
+        4000,
+      );
+      const excerpt = full?.available ? buildFocusedPaperContext(full, 8_000) : '';
       const raw = await llmJson<{ cards?: Flashcard[]; quiz?: QuizQuestion[] }>(
         `Create study materials from this research paper for exam and journal-club prep.
 Return STRICT JSON:
 {
-  "cards": [{ "front": "concise question or concept", "back": "clear 1-2 sentence answer grounded in the abstract" }],
-  "quiz": [{ "question": "conceptual multiple-choice question", "options": ["A", "B", "C", "D"], "answerIndex": 0, "explanation": "1 sentence explaining why" }]
+  "cards": [{ "front": "concise question or concept", "back": "clear 1-2 sentence answer grounded in the paper" }],
+  "quiz": [{ "question": "conceptual multiple-choice question (can cover methods, datasets, or findings)", "options": ["A", "B", "C", "D"], "answerIndex": 0, "explanation": "1 sentence explaining why" }]
 }
-Generate 4 flashcards and 3 quiz questions. Stay strictly faithful to the abstract.`,
-        `Title: ${input.title}\n\nAbstract:\n${input.abstract}`,
+Generate 4 flashcards and 3 quiz questions. Stay strictly faithful to the provided paper text.`,
+        `Title: ${input.title}\n\nAbstract:\n${input.abstract}${excerpt ? `\n\nFull Paper Excerpts:\n${excerpt}` : ''}`,
         { maxTokens: 2400, temperature: 0.3 },
       );
       return {

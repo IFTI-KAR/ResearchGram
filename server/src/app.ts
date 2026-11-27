@@ -13,7 +13,8 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   if (!process.env.VERCEL) app.use(compression());
-  app.use(express.json({ limit: '512kb' }));
+  app.use('/api/extract-pdf', express.raw({ type: 'application/pdf', limit: '4.2mb' }));
+  app.use(express.json({ limit: '2mb' }));
   app.use(cors(config.corsOrigins.length ? { origin: config.corsOrigins } : {}));
 
   app.use(

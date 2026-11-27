@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { requestStudyDeck } from '../lib/api';
 import type { Paper, StudyDeckResult } from '../types/paper';
 
-export function PaperStudy({ paper }: { paper: Paper }) {
+export function PaperStudy({ paper, customFullText }: { paper: Paper; customFullText?: string }) {
   const [loading, setLoading] = useState(false);
   const [deck, setDeck] = useState<StudyDeckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function PaperStudy({ paper }: { paper: Paper }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await requestStudyDeck(paper);
+      const res = await requestStudyDeck(paper, customFullText);
       setDeck(res);
       setCardIdx(0);
       setFlipped(false);

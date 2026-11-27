@@ -3,6 +3,7 @@ import type {
   DigestResult,
   FeedQuery,
   FeedResponse,
+  FullPaperText,
   GlossaryResult,
   Paper,
   ReviewResult,
@@ -86,30 +87,73 @@ export const fetchRelated = (id: string, signal?: AbortSignal) =>
 export const fetchCitationGraph = (id: string, signal?: AbortSignal) =>
   get<CitationGraph>(`/api/paper/${encodeURIComponent(id)}/graph`, signal);
 
+export const fetchFullPaperText = (id: string, signal?: AbortSignal) =>
+  get<FullPaperText>(`/api/paper/${encodeURIComponent(id)}/fulltext`, signal);
+
+export async function extractPdfFile(file: File): Promise<FullPaperText> {
+  if (file.size > 4.1 * 1024 * 1024) {
+    throw new ApiError('PDF must be under 4 MB for browser upload.', 413);
+  }
+  const ab = await file.arrayBuffer();
+  const res = await fetch(`${BASE}/api/extract-pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: ab,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(body.error ?? `PDF extraction failed (${res.status})`, res.status);
+  }
+  return (await res.json()) as FullPaperText;
+}
+
 export const fetchExplore = (signal?: AbortSignal) =>
   get<{ sections: { field: string; label: string; papers: Paper[] }[] }>('/api/explore', signal);
 
 export const fetchTrending = (signal?: AbortSignal) =>
   get<{ papers: Paper[] }>('/api/trending', signal).then((r) => r.papers);
 
-export const requestSimplify = (paper: Pick<Paper, 'id' | 'title' | 'abstract'>) =>
+export const requestSimplify = (
+  paper: Pick<Paper, 'id' | 'title' | 'abstract' | 'doi' | 'pdfUrl' | 'oaUrl' | 'url'>,
+  customFullText?: string,
+) =>
   post<SimplifyResponse>('/api/simplify', {
     paperId: paper.id,
     title: paper.title,
     abstract: paper.abstract,
+    doi: paper.doi,
+    pdfUrl: paper.pdfUrl ?? paper.oaUrl,
+    url: paper.url,
+    customFullText: customFullText || undefined,
   });
 
-export const requestLiteratureReview = (papers: Paper[], focus?: string) =>
-  post<ReviewResult>('/api/review', { papers, focus: focus?.trim() || undefined });
+export const requestLiteratureReview = (
+  papers: Paper[],
+  focus?: string,
+  customFullTexts?: Record<string, string>,
+) =>
+  post<ReviewResult>('/api/review', {
+    papers,
+    focus: focus?.trim() || undefined,
+    customFullTexts:
+      customFullTexts && Object.keys(customFullTexts).length ? customFullTexts : undefined,
+  });
 
 export const requestGlossary = (term: string, context?: string) =>
   post<GlossaryResult>('/api/glossary', { term, context });
 
-export const requestStudyDeck = (paper: Pick<Paper, 'id' | 'title' | 'abstract'>) =>
+export const requestStudyDeck = (
+  paper: Pick<Paper, 'id' | 'title' | 'abstract' | 'doi' | 'pdfUrl' | 'oaUrl' | 'url'>,
+  customFullText?: string,
+) =>
   post<StudyDeckResult>('/api/flashcards', {
     paperId: paper.id,
     title: paper.title,
     abstract: paper.abstract,
+    doi: paper.doi,
+    pdfUrl: paper.pdfUrl ?? paper.oaUrl,
+    url: paper.url,
+    customFullText: customFullText || undefined,
   });
 
 export const requestTranslation = (
@@ -143,10 +187,11 @@ export async function streamPaperChat(
   messages: ChatTurn[],
   callbacks: {
     onDelta: (chunk: string) => void;
-    onMeta?: (meta: { usedFullText: boolean }) => void;
+    onMeta?: (meta: { usedFullText: boolean; fullTextSource?: string }) => void;
     onUnavailable?: (message: string) => void;
   },
   signal?: AbortSignal,
+  customFullText?: string,
 ): Promise<void> {
   const res = await fetch(`${BASE}/api/chat`, {
     method: 'POST',
@@ -158,8 +203,10 @@ export async function streamPaperChat(
       journal: paper.journal,
       year: paper.year,
       doi: paper.doi,
-      pdfUrl: paper.pdfUrl,
+      pdfUrl: paper.pdfUrl ?? paper.oaUrl,
+      url: paper.url,
       abstract: paper.abstract,
+      customFullText: customFullText || undefined,
       messages,
     }),
     signal,
@@ -187,7 +234,7 @@ export async function streamPaperChat(
       if (!json) continue;
       let evt: {
         delta?: string;
-        meta?: { usedFullText?: boolean };
+        meta?: { usedFullText?: boolean; fullTextSource?: string };
         available?: boolean;
         message?: string;
         error?: string;
@@ -202,7 +249,12 @@ export async function streamPaperChat(
         return;
       }
       if (evt.error) throw new ApiError(evt.error, 502);
-      if (evt.meta) callbacks.onMeta?.({ usedFullText: Boolean(evt.meta.usedFullText) });
+      if (evt.meta) {
+        callbacks.onMeta?.({
+          usedFullText: Boolean(evt.meta.usedFullText),
+          fullTextSource: evt.meta.fullTextSource,
+        });
+      }
       if (evt.delta) callbacks.onDelta(evt.delta);
     }
   }

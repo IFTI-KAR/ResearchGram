@@ -118,6 +118,22 @@ export interface CitationGraph {
   similar: GraphNode[];
 }
 
+export interface PaperSection {
+  heading: string;
+  text: string;
+}
+
+export interface FullPaperText {
+  available: boolean;
+  source: 'arxiv-html' | 'pmc-bioc' | 'oa-pdf' | 'user' | 'none';
+  sourceLabel: string;
+  pageCount?: number;
+  charCount: number;
+  sections: PaperSection[];
+  fullText: string;
+  pdfUrl?: string | null;
+}
+
 export interface SimplifyResponse {
   available: boolean;
   provider?: string;
@@ -126,9 +142,12 @@ export interface SimplifyResponse {
   eli5?: string;
   studentLevel?: string;
   expertLevel?: string;
+  dataset?: string;
   keyTakeaways?: string[];
   whyItMatters?: string;
   limitations?: string[];
+  usedFullText?: boolean;
+  fullTextSource?: string;
 }
 
 export interface ReviewRow {
@@ -140,6 +159,8 @@ export interface ReviewRow {
   dataset: string;
   results: string;
   limitations: string;
+  usedFullText?: boolean;
+  fullTextSource?: string;
 }
 
 export interface ReviewResult {
@@ -149,6 +170,7 @@ export interface ReviewResult {
   themes: string[];
   gaps?: string[];
   focus?: string;
+  fullTextCount?: number;
   message?: string;
 }
 

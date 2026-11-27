@@ -20,7 +20,11 @@ import { FIELDS } from '../services/fields.js';
 import { getCitationGraph } from '../services/graph.js';
 import { isLlmConfigured, llmStream, resolveProvider, type ChatMessage } from '../services/llm.js';
 import { fetchOpenAlexWork, fetchRelatedOpenAlex } from '../services/openalex.js';
-import { fetchOpenAccessFullText } from '../services/paperText.js';
+import {
+  extractPdfBuffer,
+  fetchFullPaper,
+  fetchOpenAccessFullText,
+} from '../services/paperText.js';
 import { fetchPubMedById } from '../services/pubmed.js';
 import { enrichWithTldr, fetchS2Paper } from '../services/semanticScholar.js';
 import { simplifyPaper } from '../services/simplify.js';
@@ -277,6 +281,49 @@ api.get(
 );
 
 api.get(
+  '/paper/:id/fulltext',
+  wrap(async (req, res) => {
+    const id = str(req.params.id, 180);
+    if (!VALID_PAPER_ID.test(id)) {
+      res.status(400).json({ error: 'Invalid paper id' });
+      return;
+    }
+    const paper = await loadPaper(id);
+    if (!paper) {
+      res.status(404).json({ error: 'Paper not found' });
+      return;
+    }
+    const full = await fetchFullPaper({
+      paperId: paper.id,
+      doi: paper.doi,
+      pdfUrl: paper.pdfUrl ?? paper.oaUrl,
+      url: paper.url,
+    });
+    res.json(full);
+  }),
+);
+
+/** Extracts clean structured sections from a user-uploaded PDF (ephemeral, never stored). */
+api.post(
+  '/extract-pdf',
+  wrap(async (req, res) => {
+    const buf = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : null;
+    if (!buf || buf.byteLength < 100) {
+      res.status(400).json({ error: 'Upload a valid PDF file (max 4 MB).' });
+      return;
+    }
+    const parsed = await extractPdfBuffer(buf, 'user', 'Uploaded PDF');
+    if (!parsed) {
+      res.status(422).json({
+        error: 'Could not extract readable text from this PDF (it may be scanned or encrypted).',
+      });
+      return;
+    }
+    res.json(parsed);
+  }),
+);
+
+api.get(
   '/paper/:id/graph',
   wrap(async (req, res) => {
     const id = str(req.params.id, 120);
@@ -304,12 +351,20 @@ api.get(
   }),
 );
 
-/** AI Simplify: returns ELI5, Student, Expert summaries, takeaways, impact & limitations (cached by paperId). */
+/** AI Simplify: returns ELI5, Student, Expert summaries, dataset extraction, takeaways, impact & limitations. */
 api.post(
   '/simplify',
   llmLimiter,
   wrap(async (req, res) => {
-    const body = (req.body ?? {}) as { paperId?: string; title?: string; abstract?: string };
+    const body = (req.body ?? {}) as {
+      paperId?: string;
+      title?: string;
+      abstract?: string;
+      doi?: string | null;
+      pdfUrl?: string | null;
+      url?: string | null;
+      customFullText?: string;
+    };
     const title = str(body.title, 500);
     const abstract = str(body.abstract, 6000);
     if (!title || !abstract) {
@@ -320,12 +375,16 @@ api.post(
       paperId: str(body.paperId, 120) || undefined,
       title,
       abstract,
+      doi: str(body.doi, 200) || null,
+      pdfUrl: str(body.pdfUrl, 500) || null,
+      url: str(body.url, 500) || null,
+      customFullText: str(body.customFullText, 60_000) || null,
     });
     res.json(result);
   }),
 );
 
-/** Ask This Paper: streaming SSE chat using abstract (+ open-access full text when available). */
+/** Ask This Paper: streaming SSE chat using abstract + full paper text (arXiv HTML, PMC, OA PDF, or uploaded PDF). */
 api.post('/chat', llmLimiter, async (req: Request, res: Response) => {
   const body = (req.body ?? {}) as {
     paperId?: string;
@@ -335,7 +394,9 @@ api.post('/chat', llmLimiter, async (req: Request, res: Response) => {
     year?: number | null;
     doi?: string | null;
     pdfUrl?: string | null;
+    url?: string | null;
     abstract?: string;
+    customFullText?: string;
     messages?: { role?: string; content?: string }[];
   };
   const title = str(body.title, 500);
@@ -381,21 +442,32 @@ api.post('/chat', llmLimiter, async (req: Request, res: Response) => {
       paperId: str(body.paperId, 120) || undefined,
       doi: str(body.doi, 200) || null,
       pdfUrl: str(body.pdfUrl, 500) || null,
+      url: str(body.url, 500) || null,
+      customFullText: str(body.customFullText, 60_000) || null,
     });
     const authorsLine = strList(body.authors, 8, 80).join(', ');
     const system = `You are a careful academic research assistant answering questions about ONE specific research paper.
-Base your answers strictly on the provided paper content. If a detail (e.g. exact hyperparameter or sample size) is not in the provided text, say so explicitly rather than guessing. Be concise, clear, and well-structured using clean Markdown bullet points (use compact tables only when directly comparing items).
+Base your answers strictly on the provided paper content. Pay special attention to exact dataset names, sample sizes, splits, methodology, metrics, and limitations. If a detail is not in the provided text, say so explicitly rather than guessing. Be concise, clear, and well-structured using clean Markdown bullet points (use compact tables only when directly comparing items).
 
 Paper Title: ${title}
 Authors: ${authorsLine || 'Unknown'}
 Venue: ${str(body.journal, 160)} (${body.year ?? 'n.d.'})
 Abstract:
 ${abstract}
-${fullText ? `\nOpen-Access Full Text Excerpt:\n${fullText}` : '\n(Only the abstract is available for this paper.)'}`;
+${fullText ? `\nFull Paper Excerpts (via ${fullText.sourceLabel}):\n${fullText.text}` : '\n(Only the abstract is available for this paper.)'}`;
 
-    send({ meta: { usedFullText: Boolean(fullText) } });
+    send({
+      meta: {
+        usedFullText: Boolean(fullText),
+        fullTextSource: fullText?.sourceLabel,
+      },
+    });
     await llmStream(system, history, (delta) => send({ delta }), ac.signal);
-    send({ done: true, usedFullText: Boolean(fullText) });
+    send({
+      done: true,
+      usedFullText: Boolean(fullText),
+      fullTextSource: fullText?.sourceLabel,
+    });
   } catch (err) {
     if (!ac.signal.aborted) {
       send({ error: err instanceof Error ? err.message : 'Chat stream failed' });
@@ -405,12 +477,16 @@ ${fullText ? `\nOpen-Access Full Text Excerpt:\n${fullText}` : '\n(Only the abst
   }
 });
 
-/** Literature Review Builder: comparison matrix + draft related work across 2-20 saved papers. */
+/** Literature Review Builder: full-text + abstract comparison matrix, Related Work & research gaps across 2-20 papers. */
 api.post(
   '/review',
   llmLimiter,
   wrap(async (req, res) => {
-    const body = (req.body ?? {}) as { papers?: unknown; focus?: string };
+    const body = (req.body ?? {}) as {
+      papers?: unknown;
+      focus?: string;
+      customFullTexts?: Record<string, unknown>;
+    };
     const rawPapers = body.papers;
     if (!Array.isArray(rawPapers) || rawPapers.length < 2) {
       res.status(400).json({ error: 'Select at least 2 papers to generate a literature review.' });
@@ -426,7 +502,20 @@ api.post(
       return;
     }
     const focus = str(body.focus, 240) || undefined;
-    res.json(await buildLiteratureReview(papers, focus));
+    const customFullTexts: Record<string, string> = {};
+    if (body.customFullTexts && typeof body.customFullTexts === 'object') {
+      for (const [k, v] of Object.entries(body.customFullTexts).slice(0, 20)) {
+        const cleaned = str(v, 60_000);
+        if (cleaned.length >= 200) customFullTexts[k] = cleaned;
+      }
+    }
+    res.json(
+      await buildLiteratureReview(
+        papers,
+        focus,
+        Object.keys(customFullTexts).length ? customFullTexts : undefined,
+      ),
+    );
   }),
 );
 
@@ -445,12 +534,20 @@ api.post(
   }),
 );
 
-/** Flashcards & multiple-choice quiz generator. */
+/** Flashcards & multiple-choice quiz generator (abstract + open-access full text). */
 api.post(
   '/flashcards',
   llmLimiter,
   wrap(async (req, res) => {
-    const body = (req.body ?? {}) as { paperId?: string; title?: string; abstract?: string };
+    const body = (req.body ?? {}) as {
+      paperId?: string;
+      title?: string;
+      abstract?: string;
+      doi?: string | null;
+      pdfUrl?: string | null;
+      url?: string | null;
+      customFullText?: string;
+    };
     const title = str(body.title, 500);
     const abstract = str(body.abstract, 6000);
     if (!title || !abstract) {
@@ -458,7 +555,15 @@ api.post(
       return;
     }
     res.json(
-      await generateStudyDeck({ paperId: str(body.paperId, 120) || undefined, title, abstract }),
+      await generateStudyDeck({
+        paperId: str(body.paperId, 120) || undefined,
+        title,
+        abstract,
+        doi: str(body.doi, 200) || null,
+        pdfUrl: str(body.pdfUrl, 500) || null,
+        url: str(body.url, 500) || null,
+        customFullText: str(body.customFullText, 60_000) || null,
+      }),
     );
   }),
 );

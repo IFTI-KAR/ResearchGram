@@ -1,6 +1,7 @@
 import {
   Bookmark,
   Check,
+  CheckCircle2,
   CheckSquare,
   Compass,
   Copy,
@@ -15,14 +16,15 @@ import {
   Sparkles,
   Square,
   Table2,
+  Upload,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BulkCitationModal } from '../components/CitationModal';
 import { PageContainer } from '../components/Layout';
 import { useDocumentMeta } from '../hooks/useMisc';
-import { fetchFeed, requestLiteratureReview } from '../lib/api';
+import { extractPdfFile, fetchFeed, requestLiteratureReview } from '../lib/api';
 import { downloadFile, TEXT_CITATION_STYLES, type TextCitationStyle } from '../lib/citation';
 import {
   reviewToCsv,
@@ -77,6 +79,10 @@ export default function ReviewPage() {
   const [citeOpen, setCiteOpen] = useState(false);
   const [review, setReview] = useState<ReviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [customFullTexts, setCustomFullTexts] = useState<Record<string, string>>({});
+  const [uploadingForId, setUploadingForId] = useState<string | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+  const pendingPdfPaperId = useRef<string | null>(null);
 
   const paperLookup = useMemo(() => {
     const map: Record<string, Paper> = { ...addedPapers };
@@ -156,6 +162,29 @@ export default function ReviewPage() {
     }
   };
 
+  const pickPdfForPaper = (paperId: string) => {
+    pendingPdfPaperId.current = paperId;
+    pdfInputRef.current?.click();
+  };
+
+  const onPdfChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = pendingPdfPaperId.current;
+    e.target.value = '';
+    if (!file || !targetId) return;
+    setUploadingForId(targetId);
+    try {
+      const parsed = await extractPdfFile(file);
+      setCustomFullTexts((prev) => ({ ...prev, [targetId]: parsed.fullText }));
+      toast(`Attached PDF full text (${parsed.sections.length} sections)`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not extract PDF');
+    } finally {
+      setUploadingForId(null);
+      pendingPdfPaperId.current = null;
+    }
+  };
+
   const run = async () => {
     if (selectedPapers.length < 2) {
       toast('Select at least 2 papers');
@@ -164,7 +193,7 @@ export default function ReviewPage() {
     setLoading(true);
     setError(null);
     try {
-      setReview(await requestLiteratureReview(selectedPapers, focus));
+      setReview(await requestLiteratureReview(selectedPapers, focus, customFullTexts));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to build literature review');
     } finally {
@@ -240,8 +269,10 @@ export default function ReviewPage() {
               Literature Review Builder
             </h1>
             <p className="text-sm text-muted">
-              Search live papers or select saved ones (2–20) to generate a structured comparison
-              matrix, Related Work draft, and open research gaps.
+              Select 2–20 live or saved papers to synthesize a comparison matrix, Related Work
+              draft, and research gaps. Automatically reads legal open-access full text (arXiv,
+              PubMed Central &amp; OA PDFs) to extract exact datasets &amp; methods — or attach your
+              own PDF for paywalled papers.
             </p>
           </div>
           <Link to="/saved" className="text-sm font-semibold text-accent hover:underline">
@@ -445,13 +476,15 @@ export default function ReviewPage() {
             <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-bg">
               {poolList.map(({ paper, isSaved }) => {
                 const checked = selectedIds.includes(paper.id);
+                const hasCustomPdf = Boolean(customFullTexts[paper.id]);
+                const isUploading = uploadingForId === paper.id;
                 return (
-                  <li key={paper.id}>
+                  <li key={paper.id} className="flex items-center gap-2 pr-2 hover:bg-hover">
                     <button
                       type="button"
                       onClick={() => toggleId(paper.id)}
                       aria-pressed={checked}
-                      className="flex w-full items-start gap-2.5 px-3 py-2 text-left text-xs hover:bg-hover"
+                      className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2 text-left text-xs"
                     >
                       {checked ? (
                         <CheckSquare className="mt-0.5 size-4 shrink-0 text-accent" />
@@ -472,6 +505,37 @@ export default function ReviewPage() {
                         </span>
                       </span>
                     </button>
+                    {hasCustomPdf ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomFullTexts((prev) => {
+                            const next = { ...prev };
+                            delete next[paper.id];
+                            return next;
+                          })
+                        }
+                        title="Remove attached PDF"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-400"
+                      >
+                        <CheckCircle2 className="size-3" /> PDF <X className="size-3" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isUploading}
+                        onClick={() => pickPdfForPaper(paper.id)}
+                        title="Optional: upload local PDF for paywalled paper (open-access papers auto-fetch full text)"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[10px] font-semibold text-muted hover:border-accent/50 hover:text-fg disabled:opacity-50"
+                      >
+                        {isUploading ? (
+                          <Loader2 className="size-3 animate-spin" />
+                        ) : (
+                          <Upload className="size-3" />
+                        )}
+                        + PDF
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -519,7 +583,7 @@ export default function ReviewPage() {
                 <Sparkles className="size-4" />
               )}
               {loading
-                ? 'Synthesizing review…'
+                ? 'Reading full papers & synthesizing…'
                 : `Generate Review (${selectedPapers.length} paper${selectedPapers.length === 1 ? '' : 's'})`}
             </button>
             {selectedPapers.length > 0 && (
@@ -624,12 +688,26 @@ export default function ReviewPage() {
               </div>
             </div>
 
-            {review.focus && (
-              <div className="rounded-xl border border-accent/30 bg-accent/5 px-3.5 py-2.5 text-xs">
-                <span className="font-bold text-accent">Research Focus: </span>
-                <span>{review.focus}</span>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {typeof review.fullTextCount === 'number' && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold ${
+                    review.fullTextCount > 0
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-hover text-muted'
+                  }`}
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  Full paper analyzed for {review.fullTextCount}/{review.table.length} papers
+                </span>
+              )}
+              {review.focus && (
+                <span className="rounded-full border border-accent/30 bg-accent/5 px-3 py-1">
+                  <b className="text-accent">Focus: </b>
+                  {review.focus}
+                </span>
+              )}
+            </div>
 
             {review.themes.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -653,7 +731,20 @@ export default function ReviewPage() {
                   className="space-y-2.5 rounded-xl border border-line bg-bg p-3.5 text-xs"
                 >
                   <div>
-                    <p className="font-bold text-fg">{row.citation}</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-bold text-fg">{row.citation}</p>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          row.usedFullText
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-hover text-muted'
+                        }`}
+                      >
+                        {row.usedFullText
+                          ? `Full text (${row.fullTextSource ?? 'OA'})`
+                          : 'Abstract only'}
+                      </span>
+                    </div>
                     <p className="mt-0.5 text-muted">{row.title}</p>
                   </div>
                   <dl className="space-y-2 border-t border-line pt-2.5 leading-relaxed">
@@ -701,6 +792,17 @@ export default function ReviewPage() {
                       <td className="max-w-[200px] p-3">
                         <p className="font-bold">{row.citation}</p>
                         <p className="mt-0.5 text-muted">{row.title}</p>
+                        <span
+                          className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            row.usedFullText
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-hover text-muted'
+                          }`}
+                        >
+                          {row.usedFullText
+                            ? `Full text · ${row.fullTextSource ?? 'OA'}`
+                            : 'Abstract only'}
+                        </span>
                       </td>
                       <td className="p-3 leading-relaxed">{row.problem}</td>
                       <td className="p-3 leading-relaxed">{row.method}</td>
@@ -760,6 +862,13 @@ export default function ReviewPage() {
         )}
       </div>
 
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={(e) => void onPdfChosen(e)}
+        className="hidden"
+      />
       <BulkCitationModal
         papers={selectedPapers}
         title="Export Literature Review Citations"

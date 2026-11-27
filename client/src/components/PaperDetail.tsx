@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bookmark,
   BookOpen,
+  BookOpenText,
   ChevronDown,
   ExternalLink,
   FileText,
@@ -28,7 +29,7 @@ import { sourceLabel } from '../lib/sources';
 import { copyText, paperLink } from '../lib/share';
 import { useLibrary } from '../store/library';
 import { toast } from '../store/ui';
-import type { Paper } from '../types/paper';
+import type { FullPaperText, Paper } from '../types/paper';
 import {
   GlossaryAbstract,
   ListenButton,
@@ -39,6 +40,7 @@ import {
 import { Avatar } from './Avatar';
 import { CitationGraphPanel } from './CitationGraph';
 import { CitationModal } from './CitationModal';
+import { FullPaperPanel } from './FullPaperPanel';
 import { PaperChat } from './PaperChat';
 import { PaperCover } from './PaperCover';
 import { PaperNotes } from './PaperNotes';
@@ -49,7 +51,7 @@ import { ErrorState } from './States';
 
 const pill = 'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold';
 
-type ToolkitTab = 'overview' | 'chat' | 'graph' | 'notes' | 'study';
+type ToolkitTab = 'overview' | 'fulltext' | 'chat' | 'graph' | 'notes' | 'study';
 
 function Related({ paper, modal }: { paper: Paper; modal: boolean }) {
   const q = useQuery({
@@ -156,6 +158,7 @@ function DetailBody({
   const [tab, setTab] = useState<ToolkitTab>('overview');
   const [showAllAuthors, setShowAllAuthors] = useState(false);
   const [citeOpen, setCiteOpen] = useState(false);
+  const [customFullPaper, setCustomFullPaper] = useState<FullPaperText | null>(null);
 
   const followedAuthors = useLibrary((s) => s.followedAuthors);
   const followedJournals = useLibrary((s) => s.followedJournals);
@@ -175,6 +178,7 @@ function DetailBody({
 
   const toolkitTabs: { id: ToolkitTab; label: string; icon: typeof BookOpen; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: BookOpen },
+    { id: 'fulltext', label: 'Full Paper', icon: BookOpenText },
     { id: 'chat', label: 'Ask Paper', icon: MessageSquareText },
     { id: 'graph', label: 'Graph', icon: Network },
     { id: 'notes', label: 'Notes', icon: NotebookPen, badge: noteCount || undefined },
@@ -374,10 +378,17 @@ function DetailBody({
               <section aria-labelledby="abs-h" className="space-y-3">
                 <GlossaryAbstract paper={paper} />
                 <div className="flex flex-wrap items-start gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('fulltext')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20"
+                  >
+                    <BookOpenText className="size-4" aria-hidden="true" /> Read full paper
+                  </button>
                   <ListenButton paper={paper} />
-                  <ReadModeButton paper={paper} />
+                  <ReadModeButton paper={paper} fullPaper={customFullPaper} />
                 </div>
-                <SimplifyPanel paper={paper} />
+                <SimplifyPanel paper={paper} customFullText={customFullPaper?.fullText} />
                 <TranslatePanel paper={paper} />
               </section>
 
@@ -470,10 +481,19 @@ function DetailBody({
             </>
           )}
 
-          {tab === 'chat' && <PaperChat paper={paper} />}
+          {tab === 'fulltext' && (
+            <FullPaperPanel
+              paper={paper}
+              customFullPaper={customFullPaper}
+              onCustomFullPaper={setCustomFullPaper}
+            />
+          )}
+          {tab === 'chat' && <PaperChat paper={paper} customFullText={customFullPaper?.fullText} />}
           {tab === 'graph' && <CitationGraphPanel paper={paper} />}
           {tab === 'notes' && <PaperNotes paper={paper} />}
-          {tab === 'study' && <PaperStudy paper={paper} />}
+          {tab === 'study' && (
+            <PaperStudy paper={paper} customFullText={customFullPaper?.fullText} />
+          )}
         </div>
       </div>
 

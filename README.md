@@ -125,7 +125,7 @@ Search across **all 37 academic publishers, preprint servers, and scholarly data
 
 ### 5. AI Literature Review Builder (`/review`)
 
-Go from topic to publishable synthesis in under a minute — **works even with zero saved papers** thanks to built-in live search across all 37 sources:
+Go from topic to publishable synthesis in under a minute — **works even with zero saved papers** thanks to built-in live search across all 37 sources, and **automatically reads full open-access papers** (arXiv HTML, PubMed Central BioC, and Open-Access PDFs via `unpdf`, plus optional local PDF upload for paywalled papers) with section prioritization on **Datasets, Methods, Results & Limitations**:
 
 1. **Search & Add Live Papers** directly inside `/review` (or quick-select any Saved collection, 2–20 papers).
 2. **Set an Optional Research Focus / Question** (e.g. `"Compare methods, accuracy, and benchmarks"`).
@@ -160,9 +160,9 @@ Go from topic to publishable synthesis in under a minute — **works even with z
 
 ---
 
-### 6. Ask This Paper (Streaming Full-Text AI Chat)
+### 6. Full Paper Reader & Ask This Paper (Streaming Full-Text AI Chat)
 
-Open the **Ask** tab on any paper to have a multi-turn, streaming SSE conversation grounded in the paper's abstract **plus automatically fetched open-access full text** (such as arXiv HTML) when available — with 1-tap starter questions and explicit source grounding.
+Open the **Full Paper** tab on any paper to read structured full-paper sections (auto-extracted from **arXiv HTML**, **PubMed Central**, or **Open-Access PDFs**, with section jump pills highlighting **Datasets / Methods / Results**, search-within-paper, and local PDF upload / paste fallback for paywalled papers). Switch to **Ask Paper** to chat via streaming SSE grounded in both the abstract and full text.
 
 ![Ask This Paper Streaming Chat](docs/screenshots/06-ask-paper-chat.png)
 
@@ -277,6 +277,8 @@ Starts the Express API (`http://localhost:8787`) and Vite client (`http://localh
 | :--- | :--- |
 | `GET /api/feed` | Unified deduplicated paper stream across all 37 sources (`q`, `source`, `topic`, `sort`, `yearFrom`, `yearTo`, `oa`, `type`, `minCitations`, `author`, `journal`, `noRetracted`, `cursor`, `limit`) |
 | `GET /api/paper/:id` | Single paper lookup across all sources, enriched with Semantic Scholar TL;DR & Unpaywall OA PDF |
+| `GET /api/paper/:id/fulltext` | Structured open-access full-paper extraction (arXiv HTML → PubMed Central BioC → OA PDF via `unpdf`) |
+| `POST /api/extract-pdf` | Ephemeral local PDF text & section extraction (up to 4 MB, never stored) for paywalled papers |
 | `GET /api/paper/:id/oa` | Unpaywall Open Access PDF lookup |
 | `GET /api/paper/:id/related` | Related papers via OpenAlex |
 | `GET /api/paper/:id/graph` | Citation graph (`center`, `references`, `citedBy`, `similar`) |
