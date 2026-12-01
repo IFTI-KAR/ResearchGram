@@ -5,7 +5,7 @@
 [![Live App](https://img.shields.io/badge/Live%20App-researchgram.vercel.app-6366f1?style=for-the-badge)](https://researchgram.vercel.app/)
 [![Sources](https://img.shields.io/badge/Live%20Sources-37%20Academic%20APIs-10b981?style=for-the-badge)](https://researchgram.vercel.app/topics)
 [![Citation Formats](https://img.shields.io/badge/Citations-9%20Formats-f59e0b?style=for-the-badge)](https://researchgram.vercel.app/)
-[![PWA Ready](https://img.shields.io/badge/Mobile-PWA%20Ready-ec4899?style=for-the-badge)](https://researchgram.vercel.app/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge)](LICENSE)
 
 **Researchgram** is an open-source, responsive full-stack web app and **AI Research Toolkit** for discovering, understanding, organizing, and synthesizing real scientific literature. Every single paper is fetched live from **37 publishers, preprint servers, and scholarly databases** (IEEE Xplore, ACM, Nature, Springer Nature, Elsevier, arXiv, PubMed, Semantic Scholar, OpenAlex, Crossref, and more) — zero hardcoded or fake data.
 
@@ -27,6 +27,8 @@
   - [7. Interactive Citation Graph (`d3-force`)](#7-interactive-citation-graph-d3-force)
   - [8. Study, Reading, Library & SEO Extras](#8-study-reading-library--seo-extras)
 - [All 37 Live Research Sources](#all-37-live-research-sources)
+- [AI Tools, Models & Public APIs Disclosure](#ai-tools-models--public-apis-disclosure)
+- [License](#license)
 
 ---
 
@@ -195,3 +197,23 @@ Open the **Graph** tab on any paper to visually explore **References** (orange),
 | **Publishers & Digital Libraries (16)** | IEEE Xplore, ACM, Springer Nature, Nature, Elsevier, Wiley, Science (AAAS), MDPI, Frontiers, Taylor & Francis, Oxford, Cambridge, ACS (Chemistry), APS (Physics), SAGE, IOP Publishing |
 | **Preprint Servers (12)**               | arXiv, bioRxiv, medRxiv, ChemRxiv, TechRxiv, PsyArXiv, SocArXiv, EarthArXiv, SSRN, Research Square, Preprints.org, OSF Preprints                                                       |
 | **Indexes & Domain Databases (9)**      | OpenAlex, Semantic Scholar, Crossref, DOAJ, HAL, Zenodo, PubMed (NCBI E-utilities), PLOS, ERIC                                                                                         |
+
+---
+
+## AI Tools, Models & Public APIs Disclosure
+
+In the spirit of full transparency, Researchgram discloses all AI models, development tools, and public APIs used:
+
+- **Runtime AI / LLM APIs**:
+  - **Groq API** (`openai/gpt-oss-120b` primary inference) and **Google Gemini API** (`gemini-2.5-flash` automatic fallback; also supports OpenAI & Anthropic via environment configuration) power **AI Simplify**, **Ask This Paper** streaming chat, **Literature Review Builder**, **Flashcards & Quizzes**, **Contextual Glossary**, and **AI Translation**.
+  - All AI outputs are strictly grounded in live paper abstracts and legal open-access full text (arXiv HTML, PubMed Central BioC, or Open-Access PDFs parsed via `unpdf`). No synthetic or hardcoded papers are ever generated.
+- **Public Scholarly & Utility APIs**:
+  - **OpenAlex**, **arXiv**, **NCBI PubMed E-utilities & PMC BioC**, **Semantic Scholar**, **Unpaywall**, **Crossref**, **DOAJ**, **HAL**, **PLOS**, **Zenodo**, **ERIC**, **OSF Preprints**, **Wikipedia REST API** (glossary fallback), and **MyMemory API** (translation fallback).
+- **Development Assistance**:
+  - AI coding assistance (**Google Antigravity**) was used during architecture, UI iteration, testing, and documentation review. All code, API integrations, and deployments were reviewed and verified with automated TypeScript, ESLint, and Vitest test suites.
+
+---
+
+## License
+
+Released under the **[MIT License](LICENSE)** — free to use, modify, and distribute.
