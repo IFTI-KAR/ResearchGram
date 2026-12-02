@@ -9,7 +9,7 @@
 
 **Researchgram** is an open-source, responsive full-stack web app and **AI Research Toolkit** for discovering, understanding, organizing, and synthesizing real scientific literature. Every single paper is fetched live from **37 publishers, preprint servers, and scholarly databases** (IEEE Xplore, ACM, Nature, Springer Nature, Elsevier, arXiv, PubMed, Semantic Scholar, OpenAlex, Crossref, and more) — zero hardcoded or fake data.
 
-**[Try Researchgram Live → https://researchgram.vercel.app/](https://researchgram.vercel.app/)**
+**Try Researchgram Live →[ https://researchgram.vercel.app/](https://researchgram.vercel.app/)**
 
 ![Researchgram Desktop Home Feed](docs/screenshots/01-home-feed.png)
 
