@@ -210,7 +210,7 @@ In the spirit of full transparency, Researchgram discloses all AI models, develo
 - **Public Scholarly & Utility APIs**:
   - **OpenAlex**, **arXiv**, **NCBI PubMed E-utilities & PMC BioC**, **Semantic Scholar**, **Unpaywall**, **Crossref**, **DOAJ**, **HAL**, **PLOS**, **Zenodo**, **ERIC**, **OSF Preprints**, **Wikipedia REST API** (glossary fallback), and **MyMemory API** (translation fallback).
 - **Development Assistance**:
-  - AI coding assistance (**Google Antigravity**) was used during architecture, UI iteration, testing, and documentation review. All code, API integrations, and deployments were reviewed and verified with automated TypeScript, ESLint, and Vitest test suites.
+ All code, API integrations, and deployments were reviewed and verified with automated TypeScript, ESLint, and Vitest test suites.
 
 ---
 
